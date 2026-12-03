@@ -1,0 +1,14 @@
+#identifiants confidentiels
+.env
+#Environnement virtuel
+venv/
+#cache python 
+__pycache__/
+*.pyc
+#donnees volumineuses
+data/
+#fichiers systeme mac
+.DS_Store
+#configuration locale VS Code
+.vscode/
+
