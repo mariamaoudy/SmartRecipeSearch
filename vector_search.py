@@ -45,6 +45,8 @@ def search_recipes(query, servings=None, limit=5):
                 "name": 1,
                 "description": 1,
                 "servings": 1,
+                "steps":1,
+                "ingredients":1,
                 "score": {
                     "$meta": "vectorSearchScore"
                 }
@@ -52,7 +54,11 @@ def search_recipes(query, servings=None, limit=5):
         }
     ]
 
-    return list(collection.aggregate(pipeline))
+    results= list(collection.aggregate(pipeline))
+    return[
+        recipe for recipe in results
+        if recipe["score"]>= 0.70
+    ]
 
 
 # Tester la recherche dans le terminal

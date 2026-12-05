@@ -1,4 +1,5 @@
 import joblib 
+import ast 
 from sentence_transformers import SentenceTransformer
 from connection import collection 
 import re 
@@ -40,7 +41,17 @@ menu = st.sidebar.radio(
         "Prédiction de durée"
     ]
 )
+def format_list(value):
+    if isinstance(value, str):
+        try:
+            value = ast.literal_eval(value)
+        except (ValueError, SyntaxError):
+            return value
 
+    if isinstance(value, list):
+        return "\n".join(str(item) for item in value)
+
+    return str(value) if value is not None else ""
 # Page d'accueil
 if menu == "Accueil":
 
@@ -87,7 +98,30 @@ elif menu == "Recherche de recettes":
 
     st.header("Recherche intelligente de recettes")
 
-    query = st.text_input("Quelle recette recherchez-vous ?")
+    # Vérifier la disponibilité de l'index vectoriel
+    try:
+        indexes = list(
+            collection.list_search_indexes("vector_index")
+        )
+
+        available = any(
+            index.get("queryable", False)
+            for index in indexes
+        )
+
+    except Exception:
+        available = False
+
+    if available:
+        st.success("Recherche vectorielle disponible")
+    else:
+        st.error("Recherche vectorielle indisponible")
+
+    st.caption("Seuil de pertinence : 0,70")
+
+    query = st.text_input(
+        "Quelle recette recherchez-vous ?"
+    )
 
     servings = st.number_input(
         "Nombre de portions (0 pour ignorer)",
@@ -96,47 +130,93 @@ elif menu == "Recherche de recettes":
         step=1
     )
 
-    if st.button("Rechercher"):
+    # Conserver les résultats
+    if "search_results" not in st.session_state:
+        st.session_state.search_results = None
+
+    if st.button("Rechercher", disabled=not available):
+
+        st.session_state.search_results = None
 
         if not query.strip():
             st.warning("Veuillez saisir une recherche.")
 
         else:
+            try:
+                with st.spinner("Recherche en cours..."):
+                    st.session_state.search_results = search_recipes(
+                        query,
+                        servings if servings > 0 else None
+                    )
 
-            with st.spinner("Recherche en cours..."):
-                results = list(search_recipes(
-                    query,
-                    servings if servings > 0 else None
-                ))
+            except Exception:
+                st.error("Impossible d'effectuer la recherche.")
 
-            if results:
+    results = st.session_state.search_results
 
-                st.success(f"{len(results)} recettes trouvees")
+    if results is not None:
 
-                for recipe in results:
+        if results:
 
-                    with st.container(border=True):
+            st.success(f"{len(results)} recettes pertinentes trouvées")
 
-                        st.subheader(recipe["name"])
+            for recipe in results:
 
-                        st.write(recipe["description"])
+                with st.container(border=True):
 
-                        col1, col2 = st.columns(2)
+                    st.subheader(recipe["name"])
+                    st.write(recipe["description"])
 
-                        col1.metric(
-                            "Portions",
-                            recipe["servings"]
-                        )
+                    col1, col2 = st.columns(2)
 
-                        col2.metric(
-                            "Score de similarite",
-                            f'{recipe["score"]:.2%}'
-                        )
+                    col1.metric(
+                        "Portions",
+                        recipe["servings"]
+                    )
 
-                        st.progress(float(recipe["score"]))
+                    col2.metric(
+                        "Score de similarité",
+                        f'{recipe["score"]:.2%}'
+                    )
 
-            else:
-                st.warning("Aucune recette trouvee.")
+                    st.progress(float(recipe["score"]))
+
+            st.divider()
+
+            # Sélectionner une fiche
+            st.subheader("Consulter une fiche complète")
+
+            selected = st.selectbox(
+                "Sélectionnez une recette",
+                options=results,
+                format_func=lambda r: (
+                    f'{r["name"]} - {r["_id"]}'
+                )
+            )
+
+            with st.container(border=True):
+
+                st.subheader(selected["name"])
+
+                st.markdown("**Description**")
+                st.write(selected["description"])
+
+                st.markdown("**Nombre de portions**")
+                st.write(selected["servings"])
+
+                st.markdown("**Ingrédients**")
+                st.write(selected.get("ingredients", "Non disponibles"))
+
+                st.markdown("**Étapes de préparation**")
+                st.write(selected.get("steps", "Non disponibles"))
+
+                st.metric(
+                    "Score de similarité",
+                    f'{selected["score"]:.2%}'
+                )
+
+        else:
+            st.warning("Aucune recette pertinente trouvée.") 
 
 elif menu == "Ajouter une recette":
 
@@ -146,9 +226,13 @@ elif menu == "Ajouter une recette":
 
     description = st.text_area("Description")
 
-    ingredients = st.text_area("Ingredients")
+    ingredients = st.text_area(
+        "Ingredients",
+        placeholder="un ingredient par ligne")
 
-    steps = st.text_area("Etapes de preparation")
+    steps = st.text_area(
+        "Etapes de preparation",
+         placeholder="une etape par ligne ")
 
     servings = st.number_input(
         "Nombre de portions",
@@ -166,8 +250,16 @@ elif menu == "Ajouter une recette":
             recipe = {
                 "name": name,
                 "description": description,
-                "ingredients": ingredients,
-                "steps": steps,
+                "ingredients": [
+                            item.strip()
+                            for item in ingredients.splitlines()
+                            if item.strip()
+                        ],
+                "steps": [
+                         step.strip()
+                         for step in steps.splitlines()
+                         if step .strip()
+                        ],
                 "servings": servings
             }
 
@@ -182,6 +274,7 @@ elif menu == "Ajouter une recette":
 
             except Exception as e:
                 st.error(str(e))
+
 elif menu == "Consulter une recette":
 
     st.header("Consulter une recette")
@@ -189,13 +282,17 @@ elif menu == "Consulter une recette":
     query = st.text_input("Rechercher une recette")
 
     if query.strip():
+        vector_results= search_recipes(query.strip(),limit=20)
+        name_results = list(collection.find({
+            "name": {
+                "$regex": re.escape(query.strip()),
+                "$options": "i"
+            }
+        }).limit(20))
+        results= name_results if name_results else vector_results
 
-        results = list(collection.find({
-    "name": {
-        "$regex": re.escape(query.strip()),
-        "$options": "i"
-    }
-}).limit(20))
+        if not results:
+           results = search_recipes(query.strip(), limit=20)
 
         if results:
 
@@ -217,15 +314,25 @@ elif menu == "Consulter une recette":
 
                     st.write("Portions :", recipe["servings"])
 
-                    st.write("Ingredients :", recipe.get("ingredients", ""))
+                    st.markdown("### Ingrédients")
 
-                    st.write("Preparation :", recipe.get("steps", ""))
+                for item in format_list(recipe.get("ingredients", "")).splitlines():
+                 st.markdown(f"- {item}")
 
-                else:
+                st.markdown("### Préparation")
+
+                for i, step in enumerate(
+                format_list(recipe.get("steps", "")).splitlines(), 1
+                ):
+                  st.markdown(f"{i}. {step}")
+
+            else:
                     st.error("Recette introuvable.")
 
         else:
             st.warning("Aucune recette trouvee.")
+
+
 
 elif menu == "Modifier une recette":
 
@@ -235,13 +342,17 @@ elif menu == "Modifier une recette":
 
     if query.strip():
 
-        results = list(collection.find({
+        vector_results= search_recipes(query.strip(),limit=20)
+        name_results = list(collection.find({
             "name": {
                 "$regex": re.escape(query.strip()),
                 "$options": "i"
             }
         }).limit(20))
+        results= name_results if name_results else vector_results
 
+        if not results:
+                results = search_recipes(query.strip(), limit=20)
         if results:
 
             selected = st.selectbox(
@@ -249,7 +360,7 @@ elif menu == "Modifier une recette":
                 options=results,
                 format_func=lambda recipe: recipe["name"]
             )
-
+            selected=get_recipe(str(selected["_id"]))
             with st.form(key=str(selected["_id"])):
 
                 name = st.text_input(
@@ -263,12 +374,14 @@ elif menu == "Modifier une recette":
 
                 ingredients = st.text_area(
                     "Ingredients",
-                    value=str(selected.get("ingredients", ""))
+                    value=format_list(selected.get("ingredients", "")),
+                    height=200
                 )
 
                 steps = st.text_area(
                     "Preparation",
-                    value=str(selected.get("steps", ""))
+                    value=format_list(selected.get("steps", "")),
+                    height=300
                 )
 
                 servings = st.number_input(
@@ -283,8 +396,15 @@ elif menu == "Modifier une recette":
                     updates = {
                         "name": name,
                         "description": description,
-                        "ingredients": ingredients,
-                        "steps": steps,
+                        "ingredients": [
+                            item.strip()
+                                for item in ingredients.splitlines()
+                                if item.strip()
+                        ],
+                        "steps": [step.strip()
+                                  for step in steps.splitlines()
+                                  if steps.strip()
+                        ],
                         "servings": servings
                     }
 
@@ -300,6 +420,8 @@ elif menu == "Modifier une recette":
         else:
             st.warning("Aucune recette trouvee.")
 
+
+
 elif menu == "Supprimer une recette":
 
     st.header("Supprimer une recette")
@@ -307,14 +429,14 @@ elif menu == "Supprimer une recette":
     query = st.text_input("Rechercher une recette")
 
     if query.strip():
-
-        results = list(collection.find({
+        vector_results= search_recipes(query.strip(),limit=20)
+        name_results = list(collection.find({
             "name": {
                 "$regex": re.escape(query.strip()),
                 "$options": "i"
             }
         }).limit(20))
-
+        results= name_results if name_results else vector_results
         if results:
 
             selected = st.selectbox(
@@ -341,6 +463,7 @@ elif menu == "Supprimer une recette":
 
         else:
             st.warning("Aucune recette trouvee.")
+
 
 elif menu == "Prédiction de durée":
 

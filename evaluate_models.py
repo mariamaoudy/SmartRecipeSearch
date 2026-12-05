@@ -28,7 +28,7 @@ models = {
         "models/xgboost_optimized.pkl"
     ),
     "Neural Network": joblib.load(
-        "models/neural_network.pkl"
+        "models/neural_network_optimized.pkl"
     )
 }
 
