@@ -6,7 +6,7 @@ from sentence_transformers import SentenceTransformer
 #charger le modele
 model= SentenceTransformer("all-MiniLM-L6-v2")
 
-def check_duplicate(embedding, threshold=0.95):
+def find_similar_recipes(embedding):
 
     pipeline = [
         {
@@ -15,7 +15,7 @@ def check_duplicate(embedding, threshold=0.95):
                 "path": "embedding",
                 "queryVector": embedding,
                 "numCandidates": 100,
-                "limit": 1
+                "limit": 3
             }
         },
         {
@@ -30,6 +30,10 @@ def check_duplicate(embedding, threshold=0.95):
     ]
 
     results = list(collection.aggregate(pipeline))
+    return results
+
+def check_duplicate(embedding, threshold=0.95):
+    results = find_similar_recipes(embedding)
 
     if results and results[0]["score"] >= threshold:
         return results[0]
@@ -37,7 +41,7 @@ def check_duplicate(embedding, threshold=0.95):
     return None
 
 #fonction pour ajouter une recette
-def add_recipe(recipe):
+def add_recipe(recipe, allow_duplicate=False):
 
     recipe = recipe.copy()
 
@@ -66,7 +70,7 @@ def add_recipe(recipe):
     # Verification des doublons potentiels
     duplicate = check_duplicate(embedding)
 
-    if duplicate:
+    if duplicate and not allow_duplicate:
         raise ValueError(
             f"Recette similaire existante : "
             f"{duplicate['name']}"
@@ -82,7 +86,7 @@ def add_recipe(recipe):
 
     return result.inserted_id
 
-# fonction pour rechercher une recette avec id 
+# fonction pour rechercher une recette avec id
 def get_recipe(recipe_id):
 
     try:
@@ -175,5 +179,5 @@ def delete_recipe(recipe_id):
         {"_id": recipe_id}
     )
 
-    return result.deleted_count > 0   
+    return result.deleted_count > 0
 
