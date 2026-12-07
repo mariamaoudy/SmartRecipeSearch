@@ -14,13 +14,19 @@ leur catégorie de durée de préparation.
 ## Fonctionnalités
 
 - Recherche sémantique de recettes.
+- Affichage de cinq résultats pertinents au maximum.
+- Seuil de pertinence fixé à 0,70.
 - Filtrage selon le nombre de portions.
-- Affichage du score de similarité.
-- Ajout de recettes avec détection des doublons.
-- Consultation des recettes.
-- Modification des recettes.
-- Suppression des recettes.
-- Recalcul des embeddings après modification.
+- Affichage des scores de similarité.
+- Indicateur de disponibilité de la recherche vectorielle.
+- Gestion des recherches vides ou sans résultat pertinent.
+- Consultation d'une fiche complète de recette.
+- Ajout avec recherche de recettes similaires et confirmation.
+- Consultation, modification et suppression à partir
+  d'une recherche vectorielle.
+- Identification unique des recettes par leur identifiant MongoDB.
+- Recalcul des embeddings après modification de la description.
+- Confirmation et vérification de la suppression.
 - Prédiction de la catégorie de durée.
 - Interface utilisateur interactive avec Streamlit.
 
@@ -56,22 +62,58 @@ manquantes ou vides et les identifiants dupliqués.
 Un échantillonnage aléatoire avec une graine fixe permet
 de sélectionner les 8 000 recettes.
 
+### Source des données
+
+- Plateforme : Kaggle
+- Auteur : Shuyang Li
+- Dataset : Food.com Recipes with Search Terms and Tags
+- Fichier utilisé : recipes_w_search_terms.csv
+
+Lien :
+https://www.kaggle.com/datasets/shuyangli94/foodcom-recipes-with-search-terms-and-tags
+
 ## Recherche vectorielle
 
 Les descriptions des recettes sont transformées en vecteurs
-de 384 dimensions avec Sentence Transformers.
+de 384 dimensions avec le modèle all-MiniLM-L6-v2
+de Sentence Transformers.
 
 Les embeddings sont enregistrés dans MongoDB Atlas.
 
-La recherche repose sur la similarité cosinus et permet
-de retrouver des recettes sémantiquement proches de la
-requête de l'utilisateur.
+La recherche repose sur la similarité cosinus et utilise
+l'opérateur $vectorSearch de MongoDB Atlas.
 
-Un filtre supplémentaire permet de sélectionner les recettes
-selon le nombre de portions.
+La requête complète de l'utilisateur est également
+transformée en vecteur.
+
+Les paramètres de recherche sont les suivants :
+
+- Nombre maximal de résultats : 5.
+- Nombre de candidats : 100.
+- Seuil de pertinence : 0,70.
+- Filtre facultatif selon le nombre de portions.
+
+Les résultats sont classés par score de similarité décroissant.
+
+L'interface affiche un indicateur de disponibilité
+de la recherche vectorielle.
+
+Une recherche vide est refusée et un message est affiché
+lorsqu'aucune recette pertinente n'est trouvée.
+
+L'utilisateur peut consulter une fiche complète contenant :
+
+- Le nom.
+- La description.
+- Le nombre de portions.
+- Les ingrédients.
+- Les étapes de préparation.
 
 La configuration de l'index est disponible dans le fichier
-`vector_index.json`.
+vector_index.json.
+
+L'index vector_index est opérationnel dans MongoDB Atlas
+avec les statuts READY et QUERYABLE.
 
 ## Machine Learning
 
@@ -122,14 +164,36 @@ de validation.
 
 ## Analyse statistique Bootstrap
 
-Une analyse Bootstrap avec des intervalles de confiance
-à 95 % a été réalisée pour comparer les performances.
+Une analyse Bootstrap appariée avec des intervalles
+de confiance à 95 % a été réalisée pour comparer
+les performances des modèles sur les mêmes observations
+de test.
 
-Les trois modèles présentent une amélioration statistiquement
-significative par rapport à la Baseline.
+### Gains en Accuracy par rapport à la Baseline
 
-Cependant, les différences entre les trois modèles ne sont
-pas statistiquement significatives.
+| Modèle | Gain | IC à 95 % |
+|---|---:|---:|
+| Random Forest | +6,11 points | [2,57 ; 9,65] |
+| XGBoost | +6,73 points | [2,83 ; 10,53] |
+| Neural Network | +7,08 points | [3,45 ; 10,62] |
+
+Les trois modèles présentent une amélioration
+statistiquement significative par rapport à la Baseline.
+
+### Comparaison Neural Network - XGBoost
+
+- Gain en Accuracy : +0,35 point.
+- IC à 95 % : [-2,12 ; 2,92] points.
+- Différence en F1 macro : -0,20 point.
+- IC à 95 % : [-2,74 ; 2,40] points.
+
+Les intervalles de confiance contiennent zéro.
+Il n'est donc pas possible de conclure à une différence
+statistiquement significative entre ces deux modèles.
+
+XGBoost reste le modèle retenu dans l'application
+en raison de son meilleur F1 macro sur les données
+de validation.
 
 ## Installation
 
@@ -243,6 +307,23 @@ python plot_results.py
 
 Les modèles optimisés sont également disponibles dans
 le dossier models.
+### Prédictions sur les données de test
+
+Le fichier results/test_predictions.csv contient
+les résultats individuels des 1 130 observations
+de l'ensemble de test.
+
+Pour chaque observation, il présente :
+
+- La classe réelle.
+- La prédiction de la Baseline.
+- La prédiction de Random Forest.
+- La prédiction de XGBoost.
+- La prédiction du réseau de neurones.
+
+Ce fichier permet de vérifier les performances
+des modèles et de comparer leurs prédictions
+sur les mêmes observations.
 
 ## Lancement de l'application
 
