@@ -307,7 +307,14 @@ python plot_results.py
 
 Les modèles optimisés sont également disponibles dans
 le dossier models.
+
 ### Prédictions sur les données de test
+
+Pour générer le fichier des prédictions, exécuter :
+
+```bash
+python export_predictions.py
+```
 
 Le fichier results/test_predictions.csv contient
 les résultats individuels des 1 130 observations
@@ -365,6 +372,7 @@ SmartRecipeSearch/
 ├── vector_index.json
 ├── vector_search.py
 └── README.md
+└── export_predictions.py
 ```
 
 Le dossier data, l'environnement virtuel et le fichier
