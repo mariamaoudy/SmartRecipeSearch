@@ -434,8 +434,7 @@ elif menu == "Modifier une recette":
     if query.strip():
 
         results= search_recipes(query.strip(),limit=20)
-        if not results:
-                results = search_recipes(query.strip(), limit=20)
+        
         if results:
 
             selected = st.selectbox(
